@@ -1,7 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  async redirects() {
+    return [
+      {
+        source: "/plano",
+        destination: "https://claude.ai/artifact/Wy25YNdTahTG3QPeuKPVui",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;
