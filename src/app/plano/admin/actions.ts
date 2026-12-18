@@ -8,7 +8,7 @@ import {
   passwordMatches,
   startAdminSession,
 } from "@/lib/plano/auth";
-import { createInvite, promoteRegistration, setGuestApproval } from "@/lib/plano/db";
+import { createInvite, deleteRegistration, promoteRegistration, setGuestApproval } from "@/lib/plano/db";
 
 function clean(value: FormDataEntryValue | null, max: number): string {
   return String(value ?? "").trim().slice(0, max);
@@ -53,6 +53,13 @@ export async function reviewGuests(formData: FormData) {
   if (/^[a-z0-9]{6}$/.test(code) && (approval === "pending" || approval === "approved")) {
     await setGuestApproval(code, approval);
   }
+  redirect("/plano/admin");
+}
+
+export async function removeRegistration(formData: FormData) {
+  if (!(await isAdmin())) redirect("/plano/admin");
+  const code = clean(formData.get("code"), 6).toLowerCase();
+  if (/^[a-z0-9]{6}$/.test(code)) await deleteRegistration(code);
   redirect("/plano/admin");
 }
 

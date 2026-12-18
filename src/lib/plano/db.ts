@@ -347,6 +347,12 @@ export async function promoteRegistration(code: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+export async function deleteRegistration(code: string): Promise<void> {
+  await ensureSchema();
+  const sql = db();
+  await sql`delete from plano_registrations where code = ${code}`;
+}
+
 export async function setGuestApproval(code: string, approval: "pending" | "approved") {
   await ensureSchema();
   const sql = db();

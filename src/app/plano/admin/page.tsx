@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { adminConfigured, isAdmin } from "@/lib/plano/auth";
 import { CONFIRM_BY, ENTREES, SEAT_CAP, TEAM } from "@/lib/plano/constants";
 import { confirmedCount, databaseConfigured, getInvite, listInvites, listRegistrations } from "@/lib/plano/db";
-import { holdSeat, login, logout, promote, reviewGuests } from "./actions";
+import { holdSeat, login, logout, promote, removeRegistration, reviewGuests } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -178,6 +178,10 @@ async function AdminHome({ created, error }: { created?: string; error?: string 
                       <button className="quiet" type="submit">Move to seated</button>
                     </form>
                   ) : null}
+                  <form action={removeRegistration}>
+                    <input type="hidden" name="code" value={row.code} />
+                    <button className="quiet" type="submit">Remove</button>
+                  </form>
                 </td>
                 <td>
                   {ENTREES[row.entree] ?? row.entree}
