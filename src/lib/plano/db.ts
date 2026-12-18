@@ -353,6 +353,13 @@ export async function deleteRegistration(code: string): Promise<void> {
   await sql`delete from plano_registrations where code = ${code}`;
 }
 
+export async function deleteInvite(code: string): Promise<void> {
+  await ensureSchema();
+  const sql = db();
+  await sql`delete from plano_registrations where code = ${code}`;
+  await sql`delete from plano_invites where code = ${code}`;
+}
+
 export async function setGuestApproval(code: string, approval: "pending" | "approved") {
   await ensureSchema();
   const sql = db();
