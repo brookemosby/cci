@@ -1,20 +1,5 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { CONFIRM_BY, ENTREES, EVENT_LABEL } from "./constants";
 import type { Registration } from "./db";
-
-const PDF_NAME = "CCI-Plano-Fireside-Registration.pdf";
-
-let pdfBase64: Promise<string> | null = null;
-
-function pdf(): Promise<string> {
-  if (!pdfBase64) {
-    pdfBase64 = readFile(path.join(process.cwd(), "public/plano", PDF_NAME)).then((buf) =>
-      buf.toString("base64"),
-    );
-  }
-  return pdfBase64;
-}
 
 function guestLines(registration: Registration): string {
   if (!registration.guests.length) return "Guests: none";
@@ -24,6 +9,11 @@ function guestLines(registration: Registration): string {
         `Guest ${index + 1} (pending approval): ${guest.name}, ${guest.title}, ${guest.company}`,
     )
     .join("\n");
+}
+
+export function editLink(code: string): string {
+  const base = (process.env.PLANO_SITE_URL || "https://cciint.com").replace(/\/$/, "");
+  return `${base}/plano#${code}`;
 }
 
 export function registrationText(registration: Registration): string {
@@ -48,7 +38,8 @@ export function registrationText(registration: Registration): string {
     guestLines(registration),
     "",
     "Dinner is on us, and valet parking is included.",
-    "The attached form is there if you'd rather not use the link.",
+    "To make a change, open your personal link:",
+    editLink(registration.code),
     `Please keep your reply current through ${CONFIRM_BY}.`,
     "",
     "Questions? Reply to this email.",
@@ -81,12 +72,6 @@ export async function sendConfirmation(registration: Registration): Promise<bool
         ? "Your seat at The Capital Grille on January 28"
         : "You're on the waitlist for January 28",
       text: registrationText(registration),
-      attachments: [
-        {
-          filename: PDF_NAME,
-          content: await pdf(),
-        },
-      ],
     }),
   });
   if (!response.ok) {
