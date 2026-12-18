@@ -13,8 +13,6 @@ import { syncNotion } from "@/lib/plano/notion";
 export const dynamic = "force-dynamic";
 
 const CODE = /^[a-z0-9]{6}$/;
-const PERSONAL = /@(gmail|yahoo|hotmail|outlook|aol|icloud|me|mac|live|msn|comcast|sbcglobal|att|verizon|ymail|googlemail|proton|protonmail|pm)\./i;
-
 function clip(value: unknown, max: number): string {
   return String(value ?? "").trim().slice(0, max);
 }
@@ -84,8 +82,8 @@ export async function POST(request: Request) {
   if (!firstName || !lastName || !title || !mobile || !company || !workEmail || !entree) {
     return Response.json({ error: "Please fill in every required field." }, { status: 400 });
   }
-  if (!isEmail(workEmail) || (!betweenRoles && PERSONAL.test(workEmail))) {
-    return Response.json({ error: "Please use your work email." }, { status: 400 });
+  if (!isEmail(workEmail)) {
+    return Response.json({ error: "Please enter an email address." }, { status: 400 });
   }
   if (!ENTREES[entree]) {
     return Response.json({ error: "Please choose an entrée." }, { status: 400 });
@@ -96,12 +94,11 @@ export async function POST(request: Request) {
         !guest.title ||
         !guest.company ||
         !guest.mobile ||
-        !isEmail(guest.email) ||
-        PERSONAL.test(guest.email),
+        !isEmail(guest.email),
     )
   ) {
     return Response.json(
-      { error: "Each guest needs a name, title, company, work email, and mobile." },
+      { error: "Each guest needs a name, title, company, email, and mobile." },
       { status: 400 },
     );
   }

@@ -38,7 +38,7 @@ export function registrationText(registration: Registration): string {
     `Confirmation code: ${registration.confirmationCode}`,
     "",
     `Name: ${registration.firstName} ${registration.lastName}`,
-    `Work email: ${registration.workEmail}`,
+    `Email: ${registration.workEmail}`,
     `Mobile: ${registration.mobile}`,
     `Title: ${registration.title}`,
     `Company: ${registration.company}`,
