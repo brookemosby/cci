@@ -5,6 +5,7 @@ export async function GET() {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "public, max-age=0, must-revalidate",
+      "x-robots-tag": "noindex, nofollow",
     },
   });
 }

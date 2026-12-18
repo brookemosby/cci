@@ -1,143 +1,162 @@
-import { NextResponse } from "next/server";
+import { ENTREES, pastDeadline } from "@/lib/plano/constants";
+import {
+  databaseConfigured,
+  getInvite,
+  makeConfirmationCode,
+  markDelivery,
+  saveRegistration,
+  type Guest,
+} from "@/lib/plano/db";
+import { sendConfirmation } from "@/lib/plano/email";
+import { syncNotion } from "@/lib/plano/notion";
 
-export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-const RECIPIENT = "beau@cciint.com";
-
-const ENTREES: Record<string, string> = {
-  strip: "Dry aged bone-in strip",
-  salmon: "Seared citrus glazed salmon",
-  chicken: "Roasted chicken breast",
-};
-
-type Guest = {
-  name?: string;
-  title?: string;
-  company?: string;
-  email?: string;
-  mobile?: string;
-};
-
-type Registration = {
-  first?: string;
-  last?: string;
-  title?: string;
-  mobile?: string;
-  company?: string;
-  between?: boolean;
-  email?: string;
-  work?: string;
-  entree?: string;
-  diet?: string;
-  q2?: string;
-  guests?: Guest[];
-  cocktail?: string;
-  token?: string;
-  code?: string;
-};
+const CODE = /^[a-z0-9]{6}$/;
+const PERSONAL = /@(gmail|yahoo|hotmail|outlook|aol|icloud|me|mac|live|msn|comcast|sbcglobal|att|verizon|ymail|googlemail|proton|protonmail|pm)\./i;
 
 function clip(value: unknown, max: number): string {
   return String(value ?? "").trim().slice(0, max);
 }
 
 function isEmail(value: string): boolean {
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-export async function POST(req: Request) {
-  let body: Registration;
-  try {
-    body = (await req.json()) as Registration;
-  } catch {
-    return NextResponse.json({ error: "Invalid registration" }, { status: 400 });
+function guestsFrom(value: unknown): Guest[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 2).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const guest = item as Record<string, unknown>;
+    const name = clip(guest.name, 120);
+    if (!name) return [];
+    return [
+      {
+        name,
+        title: clip(guest.title, 120),
+        company: clip(guest.company, 160),
+        email: clip(guest.email, 200),
+        mobile: clip(guest.mobile, 40),
+      },
+    ];
+  });
+}
+
+export async function POST(request: Request) {
+  if (!databaseConfigured()) {
+    return Response.json(
+      { error: "Registration isn't available yet. Please reply to your invitation email." },
+      { status: 503 },
+    );
+  }
+  if (pastDeadline()) {
+    return Response.json(
+      { error: "Registration closed on January 20. Please reply to your invitation email." },
+      { status: 403 },
+    );
   }
 
-  const first = clip(body.first, 80);
-  const last = clip(body.last, 80);
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: "Please complete the form and try again." }, { status: 400 });
+  }
+
+  const code = clip(body.token, 6).toLowerCase();
+  const firstName = clip(body.first, 80);
+  const lastName = clip(body.last, 80);
   const title = clip(body.title, 120);
   const mobile = clip(body.mobile, 40);
   const company = clip(body.company, 160);
-  const work = clip(body.work, 160);
-  const entree = clip(body.entree, 40);
+  const workEmail = clip(body.work, 200).toLowerCase();
+  const invitationEmail = clip(body.email, 200).toLowerCase();
+  const entree = clip(body.entree, 20);
+  const diet = clip(body.diet, 300);
+  const discussion = clip(body.q2, 500);
+  const cocktail = clip(body.cocktail, 40);
+  const betweenRoles = Boolean(body.between);
+  const guests = guestsFrom(body.guests);
 
-  if (!first || !last || !title || !mobile || !company || !isEmail(work) || !ENTREES[entree]) {
-    return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+  if (!CODE.test(code)) {
+    return Response.json({ error: "Open the personal link from your invitation." }, { status: 400 });
+  }
+  if (!firstName || !lastName || !title || !mobile || !company || !workEmail || !entree) {
+    return Response.json({ error: "Please fill in every required field." }, { status: 400 });
+  }
+  if (!isEmail(workEmail) || (!betweenRoles && PERSONAL.test(workEmail))) {
+    return Response.json({ error: "Please use your work email." }, { status: 400 });
+  }
+  if (!ENTREES[entree]) {
+    return Response.json({ error: "Please choose an entrée." }, { status: 400 });
+  }
+  if (
+    guests.some(
+      (guest) =>
+        !guest.title ||
+        !guest.company ||
+        !guest.mobile ||
+        !isEmail(guest.email) ||
+        PERSONAL.test(guest.email),
+    )
+  ) {
+    return Response.json(
+      { error: "Each guest needs a name, title, company, work email, and mobile." },
+      { status: 400 },
+    );
   }
 
-  const guests = Array.isArray(body.guests) ? body.guests.slice(0, 2) : [];
-  const guestLines = guests
-    .map((guest, index) => {
-      const name = clip(guest?.name, 120);
-      const guestTitle = clip(guest?.title, 120);
-      const guestCompany = clip(guest?.company, 160);
-      if (!name && !guestTitle && !guestCompany && !clip(guest?.email, 160) && !clip(guest?.mobile, 40)) {
-        return "";
-      }
-      return [
-        `Guest ${index + 1}: ${name || "Not provided"}`,
-        `  Title: ${guestTitle || "Not provided"}`,
-        `  Company: ${guestCompany || "Not provided"}`,
-        `  Email: ${clip(guest?.email, 160) || "Not provided"}`,
-        `  Mobile: ${clip(guest?.mobile, 40) || "Not provided"}`,
-      ].join("\n");
-    })
-    .filter(Boolean);
-
-  const text = [
-    "New Plano fireside registration",
-    "",
-    `Name: ${first} ${last}`,
-    `Title: ${title}`,
-    `Company: ${company}`,
-    `Between roles: ${body.between ? "Yes" : "No"}`,
-    `Mobile: ${mobile}`,
-    `Work email: ${work}`,
-    `Invitation email: ${clip(body.email, 160) || "Not provided"}`,
-    `Entrée: ${ENTREES[entree]}`,
-    `Dietary: ${clip(body.diet, 300) || "None"}`,
-    `Cocktail hour: ${clip(body.cocktail, 40) || "Not provided"}`,
-    `Discussion question: ${clip(body.q2, 2000) || "None"}`,
-    `Invite token: ${clip(body.token, 40) || "Walk-in"}`,
-    `Confirmation code: ${clip(body.code, 20) || "Not provided"}`,
-    "",
-    guestLines.length ? guestLines.join("\n\n") : "Guests: None",
-  ].join("\n");
-
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.CONTACT_FROM_EMAIL || "CCI Events <onboarding@resend.dev>";
-  if (!apiKey) {
-    return NextResponse.json({ error: "Registration email is not configured" }, { status: 503 });
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [RECIPIENT],
-        reply_to: work,
-        subject: `Plano fireside registration from ${first} ${last}`,
-        text,
-      }),
-      signal: controller.signal,
+    const invite = await getInvite(code);
+    if (!invite) {
+      return Response.json({ error: "This invitation link isn't valid." }, { status: 404 });
+    }
+    const saved = await saveRegistration({
+      code,
+      confirmationCode: makeConfirmationCode(),
+      firstName,
+      lastName,
+      title,
+      mobile,
+      company,
+      betweenRoles,
+      invitationEmail: invitationEmail || invite.email,
+      workEmail,
+      entree,
+      diet,
+      discussion,
+      cocktail,
+      invitedBy: invite.invitedBy,
+      guests,
     });
 
-    if (!response.ok) {
-      console.error("Plano registration email failed", response.status);
-      return NextResponse.json({ error: "Could not save registration" }, { status: 502 });
+    let emailed = false;
+    try {
+      emailed = await sendConfirmation(saved);
+    } catch (error) {
+      console.error(error);
     }
-  } catch (error) {
-    console.error("Plano registration email failed", error);
-    return NextResponse.json({ error: "Could not save registration" }, { status: 502 });
-  } finally {
-    clearTimeout(timeout);
-  }
+    let notionUrl: string | null = null;
+    try {
+      notionUrl = await syncNotion(saved);
+    } catch (error) {
+      console.error(error);
+    }
+    if (emailed || notionUrl) {
+      await markDelivery(code, { emailed: emailed || undefined, notionUrl: notionUrl ?? undefined });
+    }
 
-  return NextResponse.json({ ok: true });
+    return Response.json({
+      ok: true,
+      status: saved.status,
+      confirmationCode: saved.confirmationCode,
+      emailed,
+    });
+  } catch (error) {
+    console.error(error);
+    return Response.json(
+      { error: "Something went wrong saving your registration. Please reply to your invitation email." },
+      { status: 500 },
+    );
+  }
 }
